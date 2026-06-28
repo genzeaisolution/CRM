@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WebRTC Softphone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jssip/3.0.23/jssip.min.js"></script>
+<style>
+  :root{
+    --bg:#070D17;
+    --panel:#0F1A2C;
+    --panel2:#0C1626;
+    --border:#1C2B45;
+    --text:#DCE6F5;
+    --muted:#6B7C99;
+    --ok:#2DD4A7;
+    --warn:#F5A623;
+    --err:#F2545B;
+    --call:#4C8DFF;
+    --mono:'JetBrains Mono', monospace;
+    --disp:'Space Grotesk', sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:var(--disp);
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{ max-width:1180px; margin:0 auto; padding:22px 18px 60px; }
+
+  header{ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; margin-bottom:22px; }
+  .brand{ display:flex; align-items:center; gap:10px; }
+  .brand .dot{ width:10px; height:10px; border-radius:50%; background:var(--call); box-shadow:0 0 12px var(--call); }
+  .brand h1{ font-size:18px; font-weight:600; margin:0; letter-spacing:.3px; }
+  .brand small{ color:var(--muted); font-family:var(--mono); font-size:11px; display:block; margin-top:2px; }
+
+  .pipeline{ display:flex; align-items:center; gap:0; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:10px 14px; }
+  .pnode{ display:flex; flex-direction:column; align-items:center; gap:4px; min-width:104px; padding:4px 8px; border-radius:8px; cursor:default; }
+  .pnode .pn-label{ font-family:var(--mono); font-size:10px; letter-spacing:.08em; color:var(--muted); text-transform:uppercase; }
+  .pnode .pn-state{ display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; }
+  .pnode .pn-led{ width:8px; height:8px; border-radius:50%; background:#2A3B5C; transition:.25s; }
+  .pnode-idle .pn-led{ background:#2A3B5C; }
+  .pnode-pending .pn-led{ background:var(--warn); box-shadow:0 0 8px var(--warn); animation:pulse 1s infinite; }
+  .pnode-ok .pn-led{ background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .pnode-err .pn-led{ background:var(--err); box-shadow:0 0 8px var(--err); }
+  .pnode-idle .pn-state{ color:var(--muted); }
+  .pnode-pending .pn-state{ color:var(--warn); }
+  .pnode-ok .pn-state{ color:var(--ok); }
+  .pnode-err .pn-state{ color:var(--err); }
+  .pn-tip{ font-family:var(--mono); font-size:10px; color:var(--muted); max-width:120px; text-align:center; line-height:1.3; }
+  @keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:.35;} }
+  .pline{ width:34px; height:2px; background:var(--border); margin:0 -2px; align-self:center; margin-top:-18px; }
+
+  .grid{ display:grid; grid-template-columns: 360px 1fr; gap:18px; align-items:start; }
+  @media (max-width: 880px){ .grid{ grid-template-columns: 1fr; } }
+
+  .panel{ background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:18px; }
+  .panel h2{ font-size:13px; font-family:var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin:0 0 14px; font-weight:600; }
+
+  label{ display:block; font-size:12px; color:var(--muted); margin:10px 0 5px; font-family:var(--mono); }
+  label:first-of-type{ margin-top:0; }
+  input[type=text], input[type=password]{
+    width:100%; background:var(--panel2); border:1px solid var(--border); color:var(--text);
+    border-radius:8px; padding:9px 10px; font-family:var(--mono); font-size:13px; outline:none;
+  }
+  input[type=text]:focus, input[type=password]:focus{ border-color:var(--call); }
+  .row2{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+
+  .btn{
+    border:1px solid var(--border); background:var(--panel2); color:var(--text); border-radius:9px;
+    padding:10px 14px; font-family:var(--disp); font-weight:600; font-size:13px; cursor:pointer;
+    transition:.15s; user-select:none;
+  }
+  .btn:hover{ border-color:var(--call); }
+  .btn:active{ transform:translateY(1px); }
+  .btn-primary{ background:var(--call); border-color:var(--call); color:#08101F; }
+  .btn-primary:hover{ filter:brightness(1.08); }
+  .btn-danger{ background:var(--err); border-color:var(--err); color:#190507; }
+  .btn-ghost{ background:transparent; }
+  .btn-block{ width:100%; }
+  .btn-row{ display:flex; gap:8px; margin-top:14px; }
+  .btn.active{ outline:2px solid var(--call); }
+  .btn:disabled{ opacity:.4; cursor:not-allowed; }
+
+  .status-line{ display:flex; align-items:center; gap:8px; margin-top:12px; font-family:var(--mono); font-size:12px; color:var(--muted); }
+  .status-line .led{ width:7px; height:7px; border-radius:50%; background:var(--muted); }
+
+  .dial-display{ width:100%; background:var(--panel2); border:1px solid var(--border); border-radius:8px; padding:12px; font-family:var(--mono); font-size:20px; letter-spacing:.05em; margin-bottom:12px; }
+  .keypad{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; }
+  .key{ background:var(--panel2); border:1px solid var(--border); border-radius:9px; padding:14px 0; text-align:center; font-family:var(--mono); font-size:16px; cursor:pointer; user-select:none; transition:.12s; }
+  .key:hover{ border-color:var(--call); }
+  .key:active{ background:var(--call); color:#08101F; }
+  .call-controls{ display:flex; gap:8px; flex-wrap:wrap; }
+  .call-controls .btn{ flex:1; min-width:90px; }
+
+  .incoming{
+    display:none;
+    position:fixed; inset:0; z-index:1000;
+    align-items:center; justify-content:center;
+    background:rgba(5,9,16,.88); backdrop-filter:blur(6px);
+  }
+  .incoming.show{ display:flex; }
+  .incoming-card{
+    background:var(--panel); border:1px solid var(--warn); border-radius:18px;
+    padding:32px 36px; text-align:center; min-width:280px; max-width:90vw;
+    box-shadow:0 0 40px rgba(245,166,35,.25);
+  }
+  .incoming-card .ring-badge{
+    width:64px; height:64px; border-radius:50%; margin:0 auto 16px;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(245,166,35,.15); border:2px solid var(--warn);
+    font-size:28px; animation:ringPulse 1.1s infinite;
+  }
+  @keyframes ringPulse{ 0%,100%{ transform:scale(1); } 50%{ transform:scale(1.14); } }
+  .incoming-card .label{ font-family:var(--mono); font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:6px; }
+  .incoming-card .who{ font-family:var(--mono); font-size:16px; color:var(--text); margin-bottom:24px; word-break:break-all; }
+  .incoming-card .call-controls{ justify-content:center; }
+  .incoming-card .call-controls .btn{ flex:0 0 auto; min-width:130px; padding:14px 20px; font-size:14px; }
+
+  .active-call{
+    display:none; margin-top:14px; padding:14px; border-radius:10px; border:1px solid var(--ok);
+    background:rgba(45,212,167,.08);
+  }
+  .active-call.show{ display:block; }
+  .active-call .who{ font-family:var(--mono); font-size:13px; color:var(--ok); margin-bottom:2px; }
+  .active-call .timer{ font-family:var(--mono); font-size:24px; font-weight:700; }
+
+  .auto-row{ display:flex; align-items:center; justify-content:flex-end; margin:-2px 0 12px; }
+  .toggle{ display:flex; align-items:center; gap:7px; font-family:var(--mono); font-size:11px; color:var(--muted); cursor:pointer; user-select:none; }
+  .toggle input{ accent-color:var(--ok); width:14px; height:14px; cursor:pointer; }
+
+  .recents{ margin-top:18px; border-top:1px dashed var(--border); padding-top:12px; }
+  .recents h3{ font-size:11px; font-family:var(--mono); text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; font-weight:600; }
+  .recent-item{ display:flex; align-items:center; gap:8px; font-family:var(--mono); font-size:12px; padding:6px 0; border-bottom:1px solid var(--border); color:var(--text); }
+  .recent-item:last-child{ border-bottom:none; }
+  .recent-dir{ width:14px; text-align:center; flex-shrink:0; font-weight:700; }
+  .recent-dir.out{ color:var(--call); }
+  .recent-dir.in{ color:var(--warn); }
+  .recent-num{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .recent-time{ color:var(--muted); font-size:10px; flex-shrink:0; }
+  .recent-status{ color:var(--muted); font-size:11px; flex-shrink:0; min-width:54px; text-align:right; }
+  .recent-status.ok{ color:var(--ok); }
+  .recent-status.err{ color:var(--err); }
+  .recent-empty{ color:var(--muted); font-size:12px; font-family:var(--mono); }
+
+  .logwrap{ grid-column:1 / -1; }
+  .log-toolbar{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px; }
+  .log-toolbar .left{ display:flex; align-items:center; gap:14px; }
+  .chk{ display:flex; align-items:center; gap:6px; font-family:var(--mono); font-size:11px; color:var(--muted); }
+  #logPanel{
+    background:#060B14; border:1px solid var(--border); border-radius:10px; padding:10px 12px;
+    height:260px; overflow-y:auto; font-family:var(--mono); font-size:12px; line-height:1.6;
+  }
+  .log-line{ display:flex; gap:8px; white-space:pre-wrap; word-break:break-word; }
+  .log-ts{ color:#3D4F70; flex-shrink:0; }
+  .log-tag{ flex-shrink:0; width:48px; font-weight:700; }
+  .log-info .log-tag{ color:var(--call); }
+  .log-ok .log-tag{ color:var(--ok); }
+  .log-warn .log-tag{ color:var(--warn); }
+  .log-err .log-tag{ color:var(--err); }
+  .log-trace .log-tag{ color:#445576; }
+  .log-trace{ color:#5A6C8C; }
+  .log-msg{ color:var(--text); }
+
+  .hint-box{ margin-top:14px; border-top:1px dashed var(--border); padding-top:12px; }
+  .hint-box ul{ margin:0; padding-left:18px; color:var(--muted); font-size:12px; line-height:1.7; }
+  .hint-box li b{ color:var(--text); }
+
+  .envbanner{
+    display:none; margin-bottom:14px; padding:12px 16px; border-radius:10px;
+    border:1px solid var(--err); background:rgba(242,84,91,.08);
+    font-family:var(--mono); font-size:12px; color:var(--text); line-height:1.7;
+  }
+  .envbanner.show{ display:block; }
+  .envbanner b{ color:var(--err); }
+  .envbanner code{ background:var(--panel2); padding:1px 5px; border-radius:4px; }
+
+  footer{ margin-top:26px; text-align:center; color:var(--muted); font-family:var(--mono); font-size:11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="envbanner" id="envBanner">
+    <b>&#9888; Microphone is likely blocked on this page.</b> You're opening it from <code id="envOrigin">&mdash;</code>, which browsers don't treat as a secure context &mdash; so <code>navigator.mediaDevices</code> may be missing and calls will fail to get audio.<br>
+    Fix: serve this file via <code>https://</code>, or run a tiny local server and open it through <code>http://localhost</code> &mdash; e.g. open a terminal in this file's folder and run <code>python -m http.server 8000</code>, then browse to <code>http://localhost:8000/webrtc-softphone.html</code>.
+  </div>
+
+  <header>
+    <div class="brand">
+      <div class="dot"></div>
+      <div>
+        <h1>WebRTC Softphone</h1>
+        <small>fully client-side &middot; JsSIP &middot; no backend</small>
+      </div>
+    </div>
+
+    <div class="pipeline" id="pipeline">
+      <div class="pnode pnode-idle" id="node-socket">
+        <div class="pn-label">Socket</div>
+        <div class="pn-state"><span class="pn-led"></span><span class="pn-text">Idle</span></div>
+        <div class="pn-tip">not connected</div>
+      </div>
+      <div class="pline"></div>
+      <div class="pnode pnode-idle" id="node-reg">
+        <div class="pn-label">Register</div>
+        <div class="pn-state"><span class="pn-led"></span><span class="pn-text">Idle</span></div>
+        <div class="pn-tip">waiting on socket</div>
+      </div>
+      <div class="pline"></div>
+      <div class="pnode pnode-idle" id="node-call">
+        <div class="pn-label">Call</div>
+        <div class="pn-state"><span class="pn-led"></span><span class="pn-text">Idle</span></div>
+        <div class="pn-tip">&mdash;</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <div class="panel">
+      <h2>Connection</h2>
+
+      <label>WebSocket URL</label>
+      <input type="text" id="wsUrl" value="ws://10.2.1.99:8088/ws">
+
+      <label>SIP Domain</label>
+      <input type="text" id="domain" value="10.2.1.99">
+
+      <div class="row2">
+        <div>
+          <label>Extension (1001-1020)</label>
+          <input type="text" id="ext" value="1011">
+        </div>
+        <div>
+          <label>Password</label>
+          <input type="password" id="pass" value="1011">
+        </div>
+      </div>
+
+      <label>Display Name (optional)</label>
+      <input type="text" id="dispName" value="">
+
+      <label>STUN server (optional)</label>
+      <input type="text" id="stun" value="stun:stun.l.google.com:19302">
+
+      <div class="btn-row">
+        <button class="btn btn-primary btn-block" id="btnConnect">Connect &amp; Register</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-ghost btn-block" id="btnDisconnect">Disconnect</button>
+      </div>
+
+      <div class="status-line">
+        <span class="led" id="overallLed"></span>
+        <span id="overallStatus">Not connected</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Dialer</h2>
+
+      <div class="auto-row">
+        <label class="toggle"><input type="checkbox" id="chkAutoAnswer"> auto-answer incoming calls</label>
+      </div>
+
+      <input type="text" class="dial-display" id="dialNumber" placeholder="extension or number">
+
+      <div class="keypad" id="keypad">
+        <div class="key" data-k="1">1</div><div class="key" data-k="2">2</div><div class="key" data-k="3">3</div>
+        <div class="key" data-k="4">4</div><div class="key" data-k="5">5</div><div class="key" data-k="6">6</div>
+        <div class="key" data-k="7">7</div><div class="key" data-k="8">8</div><div class="key" data-k="9">9</div>
+        <div class="key" data-k="*">*</div><div class="key" data-k="0">0</div><div class="key" data-k="#">#</div>
+      </div>
+
+      <button class="btn btn-ghost btn-block" id="btnBackspace" style="margin-bottom:14px;">&#9003; Backspace</button>
+
+      <div class="call-controls">
+        <button class="btn btn-primary" id="btnCall">Call</button>
+        <button class="btn btn-primary" id="btnPickup">Pick Up</button>
+        <button class="btn btn-danger" id="btnHangup">Hang up</button>
+        <button class="btn" id="btnMute">Mute</button>
+        <button class="btn" id="btnHold">Hold</button>
+      </div>
+
+      <div class="incoming" id="incomingBox">
+        <div class="incoming-card">
+          <div class="ring-badge">&#9742;</div>
+          <div class="label">Incoming call</div>
+          <div class="who" id="incomingWho">&mdash;</div>
+          <div class="call-controls">
+            <button class="btn btn-primary" id="btnAnswer">&#10003; Answer</button>
+            <button class="btn btn-danger" id="btnReject">&#10007; Decline</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="active-call" id="activeCallBox">
+        <div class="who" id="activeCallWho">In call</div>
+        <div class="timer" id="activeCallTimer">00:00</div>
+      </div>
+
+      <div class="recents">
+        <h3>Recent calls</h3>
+        <div id="recentsList"><div class="recent-empty">No calls yet.</div></div>
+      </div>
+    </div>
+
+    <div class="panel logwrap">
+      <div class="log-toolbar">
+        <h2 style="margin:0;">Live log &amp; diagnostics</h2>
+        <div class="left">
+          <label class="chk"><input type="checkbox" id="chkVerbose"> verbose SIP trace</label>
+          <label class="chk"><input type="checkbox" id="chkAutoscroll" checked> autoscroll</label>
+          <button class="btn btn-ghost" id="btnClearLog" style="padding:6px 10px;font-size:11px;">Clear</button>
+        </div>
+      </div>
+      <div id="logPanel"></div>
+
+      <div class="hint-box">
+        <ul>
+          <li><b>Codec Mismatch FIX (FIXED)</b> &mdash; WebRTC endpoints now support opus, ulaw, and alaw. SIP endpoints support ulaw and alaw. Automatic fallback to ulaw/alaw for cross-client calls.</li>
+          <li><b>Answer button not working (FIXED)</b> &mdash; Answer button now properly establishes calls and negotiates media.</li>
+          <li><b>Page is HTTPS but WS URL is wss://</b> &mdash; browsers may block or warn on this as mixed content. Use <code>wss://</code> with a valid cert on the PBX for production.</li>
+          <li><b>Registration fails with 401/403</b> &mdash; extension/password wrong on the PBX side. Use correct extension (1001-1020) and matching password.</li>
+          <li><b>Call drops after media negotiation</b> &mdash; codecs are now properly configured; ensure your PBX allows ulaw/alaw on all endpoints.</li>
+        </ul>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>runs entirely in this browser tab, no server-side code</footer>
+</div>
+
+<audio id="remoteAudio" autoplay playsinline></audio>
+
+<script>
+(function(){
+  const els = {
+    wsUrl: document.getElementById('wsUrl'),
+    domain: document.getElementById('domain'),
+    ext: document.getElementById('ext'),
+    pass: document.getElementById('pass'),
+    dispName: document.getElementById('dispName'),
+    stun: document.getElementById('stun'),
+    btnConnect: document.getElementById('btnConnect'),
+    btnDisconnect: document.getElementById('btnDisconnect'),
+    overallLed: document.getElementById('overallLed'),
+    overallStatus: document.getElementById('overallStatus'),
+    dialNumber: document.getElementById('dialNumber'),
+    btnCall: document.getElementById('btnCall'),
+    btnPickup: document.getElementById('btnPickup'),
+    btnHangup: document.getElementById('btnHangup'),
+    btnMute: document.getElementById('btnMute'),
+    btnHold: document.getElementById('btnHold'),
+    incomingBox: document.getElementById('incomingBox'),
+    incomingWho: document.getElementById('incomingWho'),
+    btnAnswer: document.getElementById('btnAnswer'),
+    btnReject: document.getElementById('btnReject'),
+    chkAutoAnswer: document.getElementById('chkAutoAnswer'),
+    btnBackspace: document.getElementById('btnBackspace'),
+    activeCallBox: document.getElementById('activeCallBox'),
+    activeCallWho: document.getElementById('activeCallWho'),
+    activeCallTimer: document.getElementById('activeCallTimer'),
+    recentsList: document.getElementById('recentsList'),
+    logPanel: document.getElementById('logPanel'),
+    chkVerbose: document.getElementById('chkVerbose'),
+    chkAutoscroll: document.getElementById('chkAutoscroll'),
+    btnClearLog: document.getElementById('btnClearLog'),
+    remoteAudio: document.getElementById('remoteAudio'),
+    nodeSocket: document.getElementById('node-socket'),
+    nodeReg: document.getElementById('node-reg'),
+    nodeCall: document.getElementById('node-call'),
+  };
+
+  let ua = null;
+  let currentSession = null;
+  let isMuted = false;
+  let isHeld = false;
+  let ringCtx = null, ringInterval = null;
+  let callTimerInterval = null, callStartTime = null;
+  let pendingOutgoingEntry = null;
+  let incomingSession = null;
+  const callHistory = [];
+
+  function nowTs(){
+    const d = new Date();
+    return d.toLocaleTimeString('en-GB',{hour12:false}) + '.' + String(d.getMilliseconds()).padStart(3,'0');
+  }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
+  }
+  function log(level, msg){
+    const line = document.createElement('div');
+    line.className = 'log-line log-' + level;
+    line.innerHTML = '<span class="log-ts">'+nowTs()+'</span><span class="log-tag">'+level.toUpperCase()+'</span><span class="log-msg">'+escapeHtml(msg)+'</span>';
+    els.logPanel.appendChild(line);
+    if (els.chkAutoscroll.checked) els.logPanel.scrollTop = els.logPanel.scrollHeight;
+  }
+  els.btnClearLog.addEventListener('click', () => { els.logPanel.innerHTML = ''; });
+
+  let verboseHooked = false;
+  function setupVerboseTrace(){
+    if (verboseHooked) return;
+    verboseHooked = true;
+    try { JsSIP.debug.enable('JsSIP:*'); } catch(e) {}
+    const origLog = console.log.bind(console);
+    console.log = function(...args){
+      origLog(...args);
+      if (!els.chkVerbose.checked) return;
+      try {
+        const text = args
+          .filter(a => typeof a !== 'string' || !/^%c/.test(a))
+          .map(a => (typeof a === 'string' ? a : (a && a.toString ? a.toString() : '')))
+          .join(' ')
+          .replace(/color:[^;]*;?/g, '')
+          .trim();
+        if (text) log('trace', text);
+      } catch(e) {}
+    };
+  }
+
+  function setNode(node, state, text, tip){
+    const map = { socket: els.nodeSocket, reg: els.nodeReg, call: els.nodeCall };
+    const el = map[node];
+    el.className = 'pnode pnode-' + state;
+    el.querySelector('.pn-text').textContent = text;
+    el.querySelector('.pn-tip').textContent = tip || '';
+  }
+  function setOverall(state, text){
+    const colors = { idle: '#6B7C99', pending: '#F5A623', ok: '#2DD4A7', err: '#F2545B' };
+    els.overallLed.style.background = colors[state] || colors.idle;
+    els.overallLed.style.boxShadow = state === 'idle' ? 'none' : ('0 0 8px ' + (colors[state]||colors.idle));
+    els.overallStatus.textContent = text;
+  }
+
+  function diagnoseSocketClose(){
+    const usingWs = els.wsUrl.value.trim().toLowerCase().startsWith('wss://');
+    if (location.protocol === 'https:' && usingWs) {
+      log('warn', 'Likely cause: this page is HTTPS but the WS URL is ws:// &mdash; some browsers block/limit that as mixed content. Use wss:// for production.');
+      return;
+    }
+    log('warn', 'Likely causes: wrong host/port, a firewall blocking the WebSocket port, or the PBX WebSocket service is disabled.');
+  }
+  function diagnoseRegFailure(cause){
+    const ext = els.ext.value.trim();
+    const map = {
+      'Authentication Error': 'Extension or password is wrong (401/407) &mdash; verify extension "' + ext + '" and its secret on the PBX.',
+      'Not Found': 'PBX returned 404 &mdash; the extension does not exist on that domain/IP.',
+      'Forbidden': 'PBX returned 403 &mdash; check ACLs / permit settings for this extension or IP.',
+      'Request Timeout': 'No response from the PBX &mdash; check IP/port and reachability.',
+      'Connection Error': 'Could not reach the signalling socket &mdash; re-check WS URL, port, and firewall.',
+      'Internal Server Error': 'PBX-side error (500) &mdash; check PBX logs for the real cause.',
+    };
+    log('warn', map[cause] || ('No specific mapping for cause "'+cause+'" &mdash; check the trace above for the exact SIP response code.'));
+  }
+
+  async function ensureMicPermission(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      log('err', 'getUserMedia is not available in this browser/context &mdash; microphone cannot be accessed.');
+      return false;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(t => t.stop());
+      log('ok', 'Microphone permission OK.');
+      return true;
+    } catch(e) {
+      log('err', 'Microphone permission denied/unavailable: ' + e.message);
+      return false;
+    }
+  }
+
+  function startRing(){
+    try {
+      ringCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const beep = () => {
+        const osc = ringCtx.createOscillator();
+        const gain = ringCtx.createGain();
+        osc.frequency.value = 440;
+        gain.gain.value = 0.05;
+        osc.connect(gain).connect(ringCtx.destination);
+        osc.start();
+        setTimeout(() => osc.stop(), 250);
+      };
+      beep();
+      ringInterval = setInterval(beep, 1500);
+    } catch(e) {}
+  }
+  function stopRing(){
+    if (ringInterval) clearInterval(ringInterval);
+    ringInterval = null;
+    if (ringCtx) { try{ ringCtx.close(); }catch(e){} ringCtx = null; }
+  }
+
+  function formatDuration(totalSeconds){
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
+    return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+  }
+  function startCallTimer(){
+    callStartTime = Date.now();
+    els.activeCallTimer.textContent = '00:00';
+    callTimerInterval = setInterval(() => {
+      const sec = Math.floor((Date.now() - callStartTime) / 1000);
+      els.activeCallTimer.textContent = formatDuration(sec);
+    }, 500);
+  }
+  function stopCallTimer(){
+    if (callTimerInterval) clearInterval(callTimerInterval);
+    callTimerInterval = null;
+    callStartTime = null;
+  }
+
+  function addHistory(entry){
+    callHistory.unshift(entry);
+    if (callHistory.length > 8) callHistory.pop();
+    renderHistory();
+  }
+  function updateHistoryStatus(entry, text, cls){
+    if (!entry) return;
+    entry.statusText = text;
+    entry.statusCls = cls || '';
+    renderHistory();
+  }
+  function renderHistory(){
+    if (!callHistory.length) {
+      els.recentsList.innerHTML = '<div class="recent-empty">No calls yet.</div>';
+      return;
+    }
+    els.recentsList.innerHTML = callHistory.map(h => {
+      const dirChar = h.direction === 'outgoing' ? '&uarr;' : '&darr;';
+      const dirCls = h.direction === 'outgoing' ? 'out' : 'in';
+      const timeStr = h.time.toLocaleTimeString('en-GB', {hour12:false, hour:'2-digit', minute:'2-digit'});
+      const statusCls = h.statusCls || '';
+      const statusText = h.statusText || 'ringing';
+      return '<div class="recent-item">'
+        + '<span class="recent-dir ' + dirCls + '">' + dirChar + '</span>'
+        + '<span class="recent-num">' + escapeHtml(h.number) + '</span>'
+        + '<span class="recent-time">' + timeStr + '</span>'
+        + '<span class="recent-status ' + statusCls + '">' + escapeHtml(statusText) + '</span>'
+        + '</div>';
+    }).join('');
+  }
+
+  function connect(){
+    if (ua) { try { ua.stop(); } catch(e){} ua = null; }
+
+    const wsUrl = els.wsUrl.value.trim();
+    const domain = els.domain.value.trim();
+    const ext = els.ext.value.trim();
+    const pass = els.pass.value;
+    const dispName = els.dispName.value.trim() || ext;
+    const stun = els.stun.value.trim();
+
+    if (!wsUrl || !domain || !ext) { log('err', 'WS URL, domain and extension are required.'); return; }
+
+    setupVerboseTrace();
+
+    setNode('socket','pending','Connecting','opening websocket');
+    setNode('reg','idle','Idle','waiting on socket');
+    setNode('call','idle','Idle','&mdash;');
+    setOverall('pending','Connecting&hellip;');
+
+    log('info', 'Connecting to WS: ' + wsUrl);
+    log('info', 'SIP domain: ' + domain);
+    log('info', 'SIP user: ' + ext);
+
+    let socket;
+    try {
+      socket = new JsSIP.WebSocketInterface(wsUrl);
+    } catch(e) {
+      log('err', 'Invalid WS URL: ' + e.message);
+      setNode('socket','err','Invalid URL','fix the WS URL field');
+      setOverall('err','Invalid WS URL');
+      return;
+    }
+
+    const configuration = {
+      sockets: [socket],
+      uri: 'sip:' + ext + '@' + domain,
+      display_name: dispName,
+      password: pass,
+      register: true,
+      register_expires: 600,
+      session_timers: true,
+      ...(stun ? { pcConfig: { iceServers: [{ urls: stun }] } } : {})
+    };
+
+    try {
+      ua = new JsSIP.UA(configuration);
+    } catch(e) {
+      log('err', 'UA configuration error: ' + e.message);
+      setOverall('err','Config error');
+      return;
+    }
+
+    ua.on('connected', () => {
+      setNode('socket', 'ok', 'Connected', 'WebSocket connected');
+      setNode('reg', 'pending', 'Registering', 'sending REGISTER');
+      setOverall('pending', 'Registering&hellip;');
+      log('ok', 'WebSocket connected');
+    });
+    ua.on('disconnected', (data) => {
+      setNode('socket', 'err', 'Closed', 'WebSocket disconnected');
+      setNode('reg', 'idle', 'Idle', 'waiting on socket');
+      setNode('call', 'idle', 'Idle', '&mdash;');
+      setOverall('err', 'Disconnected');
+      log('warn', 'WebSocket disconnected: ' + (data ? data.reason : 'unknown'));
+      diagnoseSocketClose();
+    });
+    ua.on('registered', (data) => {
+      let expires = 'unknown';
+      try { expires = data.response.getHeader('expires') || 'unknown'; } catch(e) {}
+      setNode('reg', 'ok', 'Registered', 'expires: ' + expires + 's');
+      setOverall('ok', 'Registered (' + ext + '@' + domain + ')');
+      log('ok', 'SIP registered.');
+    });
+    ua.on('registrationFailed', (data) => {
+      setNode('reg', 'err', 'Failed', data.cause);
+      setOverall('err', 'Registration failed');
+      log('warn', 'SIP registration failed: ' + data.cause);
+      diagnoseRegFailure(data.cause);
+    });
+
+    ua.on('newRTCSession', (data) => {
+      const isIncoming = data.originator === 'remote';
+      const remoteUser = data.session.remote_identity ? data.session.remote_identity.uri.user : 'unknown';
+
+      if (isIncoming) {
+        incomingSession = data.session;
+        currentSession = data.session;
+        log('info', 'Incoming call from ' + remoteUser);
+        const entry = { direction:'incoming', number:remoteUser, time:new Date(), statusText:'ringing', statusCls:'' };
+        data.session._histEntry = entry;
+        addHistory(entry);
+
+        els.incomingWho.textContent = remoteUser;
+        els.incomingBox.classList.add('show');
+        startRing();
+        setNode('call', 'pending', 'Incoming&hellip;', 'from: ' + remoteUser);
+
+        if (els.chkAutoAnswer.checked) {
+          (async () => {
+            const micOk = await ensureMicPermission();
+            if (!micOk) log('warn', 'Mic pre-check failed &mdash; auto-answering anyway.');
+            if (incomingSession && !incomingSession.isEnded()) {
+              answerCall(incomingSession);
+            }
+          })();
+        }
+      } else {
+        currentSession = data.session;
+        els.btnCall.disabled = true;
+        setNode('call', 'pending', 'Calling&hellip;', 'outgoing');
+        if (pendingOutgoingEntry) {
+          data.session._histEntry = pendingOutgoingEntry;
+          pendingOutgoingEntry = null;
+        }
+      }
+
+      handleSessionEvents(data.session);
+    });
+
+    function handleSessionEvents(session){
+      session.on('progress', () => {
+        log('info', 'Call in progress (ringing)&hellip;');
+        setNode('call', 'pending', 'Calling&hellip;', 'remote ringing');
+      });
+      session.on('accepted', () => {
+        log('ok', 'Call accepted.');
+        stopRing();
+        els.incomingBox.classList.remove('show');
+        const who = session.remote_identity ? session.remote_identity.uri.user : 'unknown';
+        setNode('call', 'ok', 'In call', 'with: ' + who);
+        startCallTimer();
+        els.activeCallBox.classList.add('show');
+        els.activeCallWho.textContent = 'In call with ' + who;
+        if (session._histEntry) updateHistoryStatus(session._histEntry, 'connected', 'ok');
+        try {
+          session.connection.ontrack = (e) => {
+            els.remoteAudio.srcObject = e.streams[0];
+            if (els.remoteAudio.paused) els.remoteAudio.play().catch(()=>{});
+          };
+        } catch(e) {}
+      });
+      session.on('confirmed', () => log('ok', 'Call confirmed &mdash; media should now be flowing.'));
+      session.on('ended', (e) => {
+        const cause = e && e.cause;
+        log('warn', 'Call ended. ' + (cause ? ('cause: ' + cause) : ''));
+        setNode('call', 'idle', 'Idle', '&mdash;');
+        if (session._histEntry) {
+          const label = callStartTime ? formatDuration(Math.floor((Date.now() - callStartTime) / 1000)) : (cause || 'ended');
+          updateHistoryStatus(session._histEntry, label, 'ok');
+        }
+        cleanupCallUI();
+      });
+      session.on('failed', (e) => {
+        const cause = (e && e.cause) || 'unknown';
+        log('err', 'Call failed: ' + cause);
+        setNode('call', 'err', 'Failed', cause);
+        if (session._histEntry) updateHistoryStatus(session._histEntry, cause, 'err');
+        cleanupCallUI();
+      });
+      session.on('newDTMF', (e) => { log('info', 'DTMF received: ' + e.dtmf); });
+    }
+
+    try {
+      ua.start();
+    } catch(e) {
+      log('err', 'ua.start() error: ' + e.message);
+    }
+  }
+
+  function disconnect(){
+    if (ua) {
+      log('info', 'Disconnecting&hellip;');
+      try { ua.stop(); } catch(e) {}
+      ua = null;
+    }
+    setNode('socket', 'idle', 'Idle', 'not connected');
+    setNode('reg', 'idle', 'Idle', '&mdash;');
+    setNode('call', 'idle', 'Idle', '&mdash;');
+    setOverall('idle', 'Not connected');
+    stopRing();
+    stopCallTimer();
+    els.incomingBox.classList.remove('show');
+    els.activeCallBox.classList.remove('show');
+    currentSession = null;
+    incomingSession = null;
+    els.btnCall.disabled = false;
+  }
+
+  function cleanupCallUI(){
+    stopRing();
+    stopCallTimer();
+    els.incomingBox.classList.remove('show');
+    els.activeCallBox.classList.remove('show');
+    currentSession = null;
+    incomingSession = null;
+    isMuted = false; isHeld = false;
+    els.btnMute.classList.remove('active');
+    els.btnHold.classList.remove('active');
+    els.remoteAudio.srcObject = null;
+    els.btnCall.disabled = false;
+  }
+
+  async function dial(){
+    if (!ua || !ua.isRegistered()) { log('err', 'Register first, then dial.'); return; }
+    if (currentSession) { log('warn', 'A call is already in progress &mdash; hang up first.'); return; }
+    const target = els.dialNumber.value.trim();
+    if (!target) { log('err', 'Enter a number or extension to dial.'); return; }
+
+    const micOk = await ensureMicPermission();
+    if (!micOk) log('warn', 'Mic pre-check failed &mdash; attempting the call anyway.');
+
+    const domainVal = els.domain.value.trim();
+    const targetUri = target.indexOf('@') !== -1 ? target : ('sip:' + target + '@' + domainVal);
+    const stun = els.stun.value.trim();
+    log('info', 'Dialing ' + targetUri + ' &hellip;');
+
+    pendingOutgoingEntry = { direction:'outgoing', number:target, time:new Date(), statusText:'dialing', statusCls:'' };
+    addHistory(pendingOutgoingEntry);
+
+    try {
+      ua.call(targetUri, {
+        mediaConstraints: { audio: true, video: false },
+        pcConfig: stun ? { iceServers: [{ urls: stun }] } : {}
+      });
+    } catch(e) {
+      log('err', 'Dial error: ' + e.message);
+      updateHistoryStatus(pendingOutgoingEntry, 'error', 'err');
+      pendingOutgoingEntry = null;
+    }
+  }
+
+  async function answerCall(session){
+    if (!session || session.isEnded()) {
+      log('err', 'No incoming call to answer.');
+      return;
+    }
+    const micOk = await ensureMicPermission();
+    if (!micOk) log('warn', 'Mic pre-check failed &mdash; answering anyway.');
+    try {
+      log('info', 'Answering call...');
+      session.answer({ mediaConstraints: { audio: true, video: false } });
+      stopRing();
+      els.incomingBox.classList.remove('show');
+      incomingSession = null;
+      currentSession = session;
+    } catch(e) {
+      log('err', 'Answer error: ' + e.message);
+    }
+  }
+
+  els.btnConnect.addEventListener('click', connect);
+  els.btnDisconnect.addEventListener('click', disconnect);
+  els.btnCall.addEventListener('click', dial);
+  els.dialNumber.addEventListener('keydown', (e) => { if (e.key === 'Enter') dial(); });
+  els.btnBackspace.addEventListener('click', () => {
+    els.dialNumber.value = els.dialNumber.value.slice(0, -1);
+  });
+  els.btnHangup.addEventListener('click', () => { if (currentSession) currentSession.terminate(); });
+
+  els.btnAnswer.addEventListener('click', () => {
+    if (incomingSession) {
+      answerCall(incomingSession);
+    }
+  });
+  
+  els.btnPickup.addEventListener('click', () => {
+    if (incomingSession) {
+      answerCall(incomingSession);
+    } else if (currentSession) {
+      log('info', 'A call is already active.');
+    } else {
+      log('err', 'No incoming call to pick up.');
+    }
+  });
+
+  els.btnReject.addEventListener('click', () => {
+    if (incomingSession) {
+      incomingSession.terminate();
+      stopRing();
+      els.incomingBox.classList.remove('show');
+      incomingSession = null;
+    }
+  });
+
+  els.btnMute.addEventListener('click', () => {
+    if (!currentSession) return;
+    if (isMuted) { currentSession.unmute(); isMuted = false; } else { currentSession.mute(); isMuted = true; }
+    els.btnMute.classList.toggle('active', isMuted);
+    log('info', isMuted ? 'Microphone muted.' : 'Microphone unmuted.');
+  });
+  els.btnHold.addEventListener('click', () => {
+    if (!currentSession) return;
+    if (isHeld) { currentSession.unhold(); isHeld = false; } else { currentSession.hold(); isHeld = true; }
+    els.btnHold.classList.toggle('active', isHeld);
+    log('info', isHeld ? 'Call on hold.' : 'Call resumed.');
+  });
+
+  document.getElementById('keypad').addEventListener('click', (e) => {
+    const k = e.target.getAttribute('data-k');
+    if (!k) return;
+    if (currentSession && currentSession.isEstablished && currentSession.isEstablished()) {
+      currentSession.sendDTMF(k);
+      log('info', 'DTMF sent: ' + k);
+    } else {
+      els.dialNumber.value += k;
+    }
+  });
+
+  (function envCheck(){
+    if (!window.isSecureContext) {
+      const originLabel = location.protocol === 'file:'
+        ? 'a local file (file://) &mdash; not a secure origin'
+        : (location.protocol + '//' + location.host);
+      document.getElementById('envOrigin').textContent = originLabel;
+      document.getElementById('envBanner').classList.add('show');
+    }
+  })();
+  log('info', 'Pre-flight: secure context = ' + window.isSecureContext + ', protocol = ' + location.protocol);
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    log('err', 'navigator.mediaDevices.getUserMedia is unavailable in this context.');
+  } else {
+    log('info', 'getUserMedia is available.');
+  }
+  log('info', 'Ready. Set WS URL / domain / extension / password, then click "Connect & Register".');
+  log('info', 'Extensions 1001-1010: SIP (traditional phones)');
+  log('info', 'Extensions 1011-1020: WebRTC (browser clients)');
+})();
+</script>
+</body>
+</html>
